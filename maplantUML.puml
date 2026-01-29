@@ -1,0 +1,267 @@
+@startuml Hotel_Booking_System_Class_Diagram
+
+!define LIGHTBLUE #E3F2FD
+!define LIGHTGREEN #E8F5E9
+!define LIGHTYELLOW #FFF9C4
+!define LIGHTPINK #FCE4EC
+
+skinparam linetype ortho
+skinparam classAttributeIconSize 0
+
+' ==================== CONTROLLER LAYER ====================
+package "Controller Layer" LIGHTBLUE {
+    class BookingController <<Controller>> {
+        - bookingService: IBookingService
+        - logger: ILogger
+        + BookingController(service: IBookingService)
+        + makeReservation(guestId: int, roomIds: List<int>, checkInDate: DateTime, checkOutDate: DateTime, discountCode: string): BookingResponse
+        + cancelReservation(bookingId: int): boolean
+        + getBookingDetails(bookingId: int): BookingDTO
+    }
+}
+
+' ==================== SERVICE LAYER ====================
+package "Service Layer" LIGHTGREEN {
+    interface IBookingService <<Interface>> {
+        + checkAvailability(roomIds: List<int>, checkInDate: DateTime, checkOutDate: DateTime): boolean
+        + calculateTotal(booking: Booking): decimal
+        + applyDiscount(total: decimal, discountCode: string): decimal
+        + createBooking(booking: Booking): Booking
+        + cancelBooking(bookingId: int): boolean
+    }
+    
+    class BookingService <<Service>> {
+        - repository: IBookingRepository
+        - discountRules: List<DiscountRule>
+        - taxRate: decimal
+        + BookingService(repo: IBookingRepository)
+        + checkAvailability(roomIds: List<int>, checkInDate: DateTime, checkOutDate: DateTime): boolean
+        + calculateTotal(booking: Booking): decimal
+        + applyDiscount(total: decimal, discountCode: string): decimal
+        + createBooking(booking: Booking): Booking
+        + cancelBooking(bookingId: int): boolean
+    }
+}
+
+' ==================== REPOSITORY LAYER ====================
+package "Repository Layer" LIGHTYELLOW {
+    interface IBookingRepository <<Interface>> {
+        + save(booking: Booking): Booking
+        + findById(id: int): Booking
+        + findByGuestId(guestId: int): List<Booking>
+        + update(booking: Booking): boolean
+        + delete(bookingId: int): boolean
+        + findConflictingBookings(roomId: int, checkIn: DateTime, checkOut: DateTime): List<Booking>
+    }
+    
+    class BookingRepository <<Repository>> {
+        - dbContext: DatabaseContext
+        - connectionString: string
+        + BookingRepository(context: DatabaseContext)
+        + save(booking: Booking): Booking
+        + findById(id: int): Booking
+        + findByGuestId(guestId: int): List<Booking>
+        + update(booking: Booking): boolean
+        + delete(bookingId: int): boolean
+        + findConflictingBookings(roomId: int, checkIn: DateTime, checkOut: DateTime): List<Booking>
+    }
+}
+
+' ==================== ENTITY LAYER ====================
+package "Entity Layer" LIGHTPINK {
+    class Hotel {
+        - hotelId: int
+        - name: string
+        - address: string
+        - phoneNumber: string
+        - email: string
+        - isActive: boolean
+        + Hotel(name: string, address: string)
+        + activate(): void
+        + deactivate(): void
+        + getRooms(): List<Room>
+    }
+    
+    class Room {
+        - roomId: int
+        - roomNumber: string
+        - floor: int
+        - pricePerNight: decimal
+        - status: RoomStatus
+        - hotelId: int
+        + Room(roomNumber: string, typeId: int)
+        + isAvailable(checkIn: DateTime, checkOut: DateTime): boolean
+        + updateStatus(status: RoomStatus): void
+        + calculatePrice(nights: int): decimal
+    }
+    
+    class RoomType {
+        - typeId: int
+        - typeName: string
+        - description: string
+        - basePrice: decimal
+        - maxOccupancy: int
+        + RoomType(name: string, basePrice: decimal)
+        + updatePrice(newPrice: decimal): void
+        + getDescription(): string
+    }
+    
+    class Guest {
+        - guestId: int
+        - firstName: string
+        - lastName: string
+        - email: string
+        - phoneNumber: string
+        - registrationDate: DateTime
+        + Guest(firstName: string, lastName: string, email: string)
+        + updateContactInfo(email: string, phone: string): void
+        + getFullName(): string
+        + getBookingHistory(): List<Booking>
+    }
+    
+    class Booking {
+        - bookingId: int
+        - guestId: int
+        - checkInDate: DateTime
+        - checkOutDate: DateTime
+        - totalAmount: decimal
+        - status: BookingStatus
+        - createdAt: DateTime
+        + Booking(guestId: int, checkIn: DateTime, checkOut: DateTime)
+        + addRoom(room: Room): void
+        + removeRoom(roomId: int): void
+        + calculateDuration(): int
+        + updateStatus(status: BookingStatus): void
+        + getTotalAmount(): decimal
+    }
+    
+    class Payment {
+        - paymentId: int
+        - bookingId: int
+        - amount: decimal
+        - paymentMethod: string
+        - paymentDate: DateTime
+        - status: PaymentStatus
+        + Payment(bookingId: int, amount: decimal)
+        + processPayment(): boolean
+        + refund(): boolean
+        + getReceipt(): string
+    }
+    
+    class Invoice {
+        - invoiceId: int
+        - bookingId: int
+        - issueDate: DateTime
+        - dueDate: DateTime
+        - totalAmount: decimal
+        - taxAmount: decimal
+        - status: InvoiceStatus
+        + Invoice(bookingId: int, amount: decimal)
+        + generateInvoiceNumber(): string
+        + calculateTax(): decimal
+        + markAsPaid(): void
+    }
+    
+    enum RoomStatus {
+        AVAILABLE
+        OCCUPIED
+        MAINTENANCE
+        RESERVED
+    }
+    
+    enum BookingStatus {
+        PENDING
+        CONFIRMED
+        CHECKED_IN
+        CHECKED_OUT
+        CANCELLED
+    }
+    
+    enum PaymentStatus {
+        PENDING
+        COMPLETED
+        FAILED
+        REFUNDED
+    }
+    
+    enum InvoiceStatus {
+        DRAFT
+        ISSUED
+        PAID
+        OVERDUE
+        CANCELLED
+    }
+}
+
+' ==================== RELATIONSHIPS ====================
+
+' Controller -> Service (Dependency)
+BookingController ..> IBookingService : "uses"
+
+' Service -> Interface (Realization)
+BookingService ..|> IBookingService
+
+' Service -> Repository (Dependency)
+BookingService ..> IBookingRepository : "uses"
+
+' Repository -> Interface (Realization)
+BookingRepository ..|> IBookingRepository
+
+' Service dependencies for calculation
+BookingService ..> Room : "uses for calculation"
+BookingService ..> RoomType : "uses for pricing"
+BookingService ..> Booking : "processes"
+
+' Repository -> Entities (Dependency)
+BookingRepository ..> Booking : "persists"
+
+' Hotel -> Room (Composition - strong ownership)
+Hotel *-- "1..*" Room : "owns"
+
+' Room -> RoomType (Association - many rooms share one type)
+Room --> "1" RoomType : "has type"
+
+' Guest -> Booking (Association - independent lifecycle)
+Guest "1" --> "0..*" Booking : "makes"
+
+' Booking -> Room (Association - many-to-many)
+Booking "0..*" --> "1..*" Room : "includes"
+
+' Booking -> Payment (Composition - payment depends on booking)
+Booking *-- "0..*" Payment : "has"
+
+' Booking -> Invoice (Aggregation - invoice survives booking deletion)
+Booking o-- "1..*" Invoice : "generates"
+
+' Enum associations
+Room --> RoomStatus : "has status"
+Booking --> BookingStatus : "has status"
+Payment --> PaymentStatus : "has status"
+Invoice --> InvoiceStatus : "has status"
+
+' ==================== NOTES ====================
+note right of Hotel
+  Composition với Room:
+  Khi Hotel bị xóa,
+  tất cả Room cũng bị xóa
+end note
+
+note right of Booking
+  Association với Guest:
+  Booking vẫn tồn tại khi
+  Guest bị xóa (để báo cáo)
+end note
+
+note bottom of Payment
+  Composition với Booking:
+  Payment bị xóa khi
+  Booking bị xóa
+end note
+
+note bottom of Invoice
+  Aggregation với Booking:
+  Invoice vẫn tồn tại khi
+  Booking bị xóa (yêu cầu thuế)
+end note
+
+@enduml
